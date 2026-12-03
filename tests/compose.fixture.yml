@@ -13,6 +13,8 @@ services:
     volumes:
       - ./tests:/fixtures/tests:ro
     networks: [restricted]
+    depends_on:
+      egress: {condition: service_started}
     read_only: true
     tmpfs: ["/tmp:mode=1777,size=128m"]
     healthcheck:
