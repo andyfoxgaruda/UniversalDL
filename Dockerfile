@@ -38,3 +38,15 @@ COPY deploy/install-stream-tool.py /tmp/install-stream-tool.py
 RUN TARGETARCH="$TARGETARCH" python /tmp/install-stream-tool.py && rm /tmp/install-stream-tool.py
 USER udl
 CMD ["web"]
+
+FROM browser AS standalone
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=app /usr/local/bin/N_m3u8DL-RE /usr/local/bin/N_m3u8DL-RE
+ENV UDL_CHROMIUM_SANDBOX=1 UDL_COOKIE_FILE=/data/cookies.txt
+USER udl
+EXPOSE 8787
+HEALTHCHECK --interval=20s --timeout=5s --start-period=10s --retries=4 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=3).close()"
+ENTRYPOINT ["python", "-m", "unidl.standalone"]

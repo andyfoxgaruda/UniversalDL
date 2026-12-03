@@ -21,6 +21,21 @@ jobs:
         run: docker compose -f docker-compose.yml -f docker-compose.gluetun.yml config --quiet
       - name: Build and test the Docker deployment
         run: sh tests/docker-smoke.sh
+      - name: Test the single-container image
+        run: |
+          docker build --target standalone -t universaldl-standalone:test .
+          docker run --rm --init -d --name universaldl-standalone-test \
+            --security-opt no-new-privileges:true --security-opt seccomp=deploy/chromium-seccomp.json universaldl-standalone:test
+          trap 'docker logs universaldl-standalone-test; docker stop universaldl-standalone-test' EXIT
+          for i in $(seq 1 30); do
+            if docker exec universaldl-standalone-test python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=2).close()" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          docker exec universaldl-standalone-test python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=2).close()"
+          docker exec universaldl-standalone-test python -c "from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(chromium_sandbox=True); page=b.new_page(); page.set_content('<video></video>'); assert page.locator('video').count()==1; b.close(); p.stop()"
+          docker exec universaldl-standalone-test python -c "import sqlite3; assert sqlite3.connect('/data/universaldl.db').execute(\"SELECT value FROM runtime WHERE key='worker'\").fetchone()"
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -38,8 +53,9 @@ jobs:
         run: |
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           repository="${GITHUB_REPOSITORY,,}"
-          for role in app browser egress; do
-            image="ghcr.io/$repository-$role"
+          for role in app browser egress standalone; do
+            image="ghcr.io/$repository"
+            if [ "$role" != standalone ]; then image="$image-$role"; fi
             docker buildx build --platform linux/amd64 --target "$role" \
               --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" \

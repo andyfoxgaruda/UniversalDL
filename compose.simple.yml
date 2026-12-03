@@ -1,0 +1,18 @@
+services:
+  universaldl:
+    image: ghcr.io/andyfoxgaruda/universaldl:latest
+    container_name: universaldl
+    user: "1000:1000"
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=chromium-seccomp.json
+    ports:
+      - "8787:8787"
+    volumes:
+      - config:/data
+      - /mnt/media/downloads:/downloads
+
+volumes:
+  config:

@@ -6,6 +6,12 @@ Normal browser scans finish once playable media has been observed and the candid
 
 ## Deploy on Debian with Dockhand
 
+### Single-container quick start
+
+Use [compose.simple.yml](compose.simple.yml) for one Linux amd64 container. Save the [Chromium sandbox profile](deploy/chromium-seccomp.json) as `chromium-seccomp.json` beside it. Mount the HDD, create its downloads directory, and place an empty `.universaldl-storage` marker there while the HDD is mounted. The directory must be writable by UID/GID 1000. Run `docker compose -f compose.simple.yml up -d` and open port 8787. Read the generated administrator password with `docker exec universaldl cat /data/admin-password`. The password and session key persist in the config volume.
+
+The single image runs Chromium with its sandbox enabled. Use the multi-service setup below if you also want a container boundary between the browser and the worker or the separate Gluetun bridge.
+
 For a **Linux amd64** server, you can deploy prebuilt images without a source checkout. Put [compose.prebuilt.yml](compose.prebuilt.yml), [the Chromium seccomp profile](deploy/chromium-seccomp.json) saved as `chromium-seccomp.json`, and [.env.example](.env.example) copied to `.env` in the same directory. Follow the HDD and environment setup below, then run:
 
 ```sh
