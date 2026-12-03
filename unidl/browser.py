@@ -299,4 +299,7 @@ async def scan_endpoint(request: Request):
                                                        payload.get("cookies", []), payload.get("mode", "low"))
             return {"candidates": [item.serialize() for item in results], "notes": notes, "protected": protected}
         except Exception as exc:
+            reason = str(exc).lower()
+            if any(hint in reason for hint in ("no usable sandbox", "failed to move to new namespace", "(namespace sandbox)")):
+                raise HTTPException(502, "The Linux host prevented Chromium from creating its sandbox") from None
             raise HTTPException(502, f"Browser scan failed ({type(exc).__name__})") from None

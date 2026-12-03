@@ -105,4 +105,4 @@ For the production-shaped Docker test, run `sh tests/docker-smoke.sh` on a Linux
 
 ## License
 
-UniversalDL's original source is available under the [MIT License](LICENSE). The [Chromium seccomp profile](deploy/chromium-seccomp.json) comes from [Playwright](https://github.com/microsoft/playwright/blob/ae935a43d9e376e4759548f6b3c6905c7b282333/utils/docker/seccomp_profile.json) under its [Apache 2.0 license](deploy/LICENSE.playwright). Runtime dependencies retain their upstream licenses.
+UniversalDL's original source is available under the [MIT License](LICENSE). The [Chromium seccomp profile](deploy/chromium-seccomp.json) adapts [Playwright's profile](https://github.com/microsoft/playwright/blob/ae935a43d9e376e4759548f6b3c6905c7b282333/utils/docker/seccomp_profile.json) under its [Apache 2.0 license](deploy/LICENSE.playwright). It permits Chromium's sandbox to call `chroot` inside its user namespace while the container itself has all capabilities dropped. Runtime dependencies retain their upstream licenses.

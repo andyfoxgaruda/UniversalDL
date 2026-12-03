@@ -697,12 +697,8 @@
 			],
 			"action": "SCMP_ACT_ALLOW",
 			"args": [],
-			"comment": "",
-			"includes": {
-				"caps": [
-					"CAP_SYS_CHROOT"
-				]
-			},
+			"comment": "Chromium chroots inside its own user namespace; Docker grants no container capabilities",
+			"includes": {},
 			"excludes": {}
 		},
 		{

@@ -346,6 +346,7 @@ class Worker:
 
 def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     with singleton():
         asyncio.run(Worker().serve())
 
