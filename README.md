@@ -6,6 +6,18 @@ Normal browser scans finish once playable media has been observed and the candid
 
 ## Deploy on Debian with Dockhand
 
+For a **Linux amd64** server, you can deploy prebuilt images without a source checkout. Put [compose.prebuilt.yml](compose.prebuilt.yml), [the Chromium seccomp profile](deploy/chromium-seccomp.json) saved as `chromium-seccomp.json`, and [.env.example](.env.example) copied to `.env` in the same directory. Follow the HDD and environment setup below, then run:
+
+```sh
+docker compose -f compose.prebuilt.yml up -d --pull always --wait
+```
+
+For Gluetun, also download [compose.prebuilt.gluetun.yml](compose.prebuilt.gluetun.yml) and add `-f compose.prebuilt.gluetun.yml` before `up`. Use the same project name if migrating an existing stack so it retains the data volume. In Dockhand, select the prebuilt Compose file. For a single-file Gluetun stack, merge the two prebuilt files with the same `config` command shown below for the source build.
+
+GitHub Actions publishes `latest` and commit-specific `sha-<12 characters>` tags after the Docker smoke test passes. Set `UDL_IMAGE_TAG` to pin all three images to one revision. Use the source-build instructions for ARM64 or custom UID/GID builds. Prebuilt images run with UID/GID 1000.
+
+### Source build and storage setup
+
 Use Docker Compose v2 on an amd64 or arm64 host. Keep the project and Docker's data root on your SSD.
 
 1. Mount the USB HDD at `/mnt/media` using its Btrfs filesystem UUID. Make sure the mount is present before creating its downloads directory.

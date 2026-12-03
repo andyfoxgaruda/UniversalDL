@@ -1,0 +1,127 @@
+name: universaldl
+
+x-app: &app
+  image: ghcr.io/andyfoxgaruda/universaldl-app:${UDL_IMAGE_TAG:-latest}
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp:mode=1777,size=256m"]
+
+x-storage: &storage
+  UDL_STORAGE_MARKER: ${UDL_STORAGE_MARKER:-.universaldl-storage}
+  UDL_STORAGE_ID: ${UDL_STORAGE_ID:?Set UDL_STORAGE_ID to the value in the HDD marker}
+
+x-media: &media
+  type: bind
+  source: ${UDL_DOWNLOAD_PATH:-/mnt/media/downloads}
+  target: /downloads
+  bind:
+    create_host_path: false
+
+services:
+  web:
+    <<: *app
+    ports:
+      - "${UDL_BIND:-0.0.0.0}:${UDL_PORT:-8787}:8787"
+    environment:
+      <<: *storage
+      UDL_ADMIN_PASSWORD: ${UDL_ADMIN_PASSWORD:?Set UDL_ADMIN_PASSWORD}
+      UDL_SESSION_SECRET: ${UDL_SESSION_SECRET:?Set UDL_SESSION_SECRET}
+      UDL_API_TOKEN: ${UDL_API_TOKEN:-}
+      UDL_SECURE_COOKIE: ${UDL_SECURE_COOKIE:-0}
+      UDL_ALLOWED_HOSTS: ${UDL_ALLOWED_HOSTS:-}
+      UDL_TELEGRAM_TOKEN: ${UDL_TELEGRAM_TOKEN:-}
+      UDL_TELEGRAM_CHAT: ${UDL_TELEGRAM_CHAT:-}
+    volumes:
+      - data:/data
+      - *media
+    networks: [frontend]
+    mem_limit: ${UDL_WEB_MEMORY:-256m}
+    cpus: ${UDL_WEB_CPUS:-0.75}
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=3).close()"]
+      interval: 20s
+      timeout: 5s
+      retries: 4
+      start_period: 10s
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    environment:
+      <<: *storage
+      UDL_EGRESS_PROXY: http://egress:3128
+      UDL_BROWSER_SERVICE: http://browser:8788
+      UDL_COOKIE_FILE: /data/cookies.txt
+    volumes:
+      - data:/data
+      - *media
+    networks: [restricted]
+    depends_on:
+      web: {condition: service_healthy}
+      egress: {condition: service_healthy}
+      browser: {condition: service_started}
+    mem_limit: ${UDL_WORKER_MEMORY:-512m}
+    cpus: ${UDL_WORKER_CPUS:-1.0}
+    pids_limit: 128
+    stop_grace_period: 15s
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sqlite3,time,json; c=sqlite3.connect('file:/data/universaldl.db?mode=ro',uri=True); assert time.time()-json.loads(c.execute(\"SELECT value FROM runtime WHERE key='worker'\").fetchone()[0])['time']<15"]
+      interval: 20s
+      timeout: 5s
+      retries: 4
+      start_period: 15s
+
+  browser:
+    <<: *app
+    image: ghcr.io/andyfoxgaruda/universaldl-browser:${UDL_IMAGE_TAG:-latest}
+    environment:
+      UDL_EGRESS_PROXY: http://egress:3128
+      UDL_BROWSER_CAPACITY: ${UDL_BROWSER_CAPACITY:-4}
+      UDL_CHROMIUM_SANDBOX: "1"
+    security_opt: ["no-new-privileges:true", "seccomp=chromium-seccomp.json"]
+    networks: [restricted]
+    shm_size: ${UDL_BROWSER_SHM:-256m}
+    mem_limit: ${UDL_BROWSER_MEMORY:-768m}
+    cpus: ${UDL_BROWSER_CPUS:-1.0}
+    pids_limit: 256
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8788/health', timeout=3).close()"]
+      interval: 20s
+      timeout: 5s
+      retries: 4
+    depends_on:
+      egress: {condition: service_healthy}
+
+  egress:
+    <<: *app
+    image: ghcr.io/andyfoxgaruda/universaldl-egress:${UDL_IMAGE_TAG:-latest}
+    environment:
+      UDL_PROXY_BIND: ${UDL_PROXY_IP:-172.30.187.2}
+    networks:
+      restricted:
+        ipv4_address: ${UDL_PROXY_IP:-172.30.187.2}
+      outbound: {}
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,socket; socket.create_connection((os.environ['UDL_PROXY_BIND'],3128),3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+
+networks:
+  frontend: {}
+  outbound: {}
+  restricted:
+    internal: true
+    ipam:
+      config:
+        - subnet: ${UDL_RESTRICTED_SUBNET:-172.30.187.0/24}
+
+volumes:
+  data: {}
