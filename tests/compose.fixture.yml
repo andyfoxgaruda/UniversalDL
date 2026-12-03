@@ -1,4 +1,8 @@
 services:
+  browser:
+    environment:
+      DEBUG: pw:browser
+
   egress:
     command: ["python", "-m", "tests.docker_fixture", "proxy"]
     environment:
