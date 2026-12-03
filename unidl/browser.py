@@ -179,7 +179,8 @@ async def scan(page_url, seconds, deep, cookies=(), mode="low", proxy=PROXY):
                     counters["media requests"] += 1
                     counters["manifest hints"] += bool("mpegurl" in mime or "dash+xml" in mime or ".m3u8" in response.url or ".mpd" in response.url)
                     add(response.url, response.url, headers=await request.all_headers(), confidence=0.69,
-                        media_response=response.ok and bool(mime.startswith("video/") or "mpegurl" in mime or "dash+xml" in mime))
+                        media_response=response.ok and bool(MEDIA_URL.search(response.url) or mime.startswith("video/")
+                                                             or "mpegurl" in mime or "dash+xml" in mime))
                 length = headers.get("content-length", "")
                 inspect_body = (length.isdigit() and 0 < int(length) <= 96000
                                 and not headers.get("content-encoding") and counters["bodies"] < 32
@@ -252,7 +253,11 @@ async def scan(page_url, seconds, deep, cookies=(), mode="low", proxy=PROXY):
                                         add(ref, frame.url, confidence=0.34)
                         except Exception:
                             continue
-                    if (not deep and not navigation_failed and not pending and has_media_response
+                    playback = bool(counters["blob or MediaSource activity"] and counters["video elements"]
+                                    and sum(item.confidence >= 0.55 and not ADS.search(urlsplit(item.url).path)
+                                            and not SEGMENT.search(urlsplit(item.url).path) for item in seen.values()) >= 2)
+                    if (not deep and not navigation_failed and not pending and (has_media_response or playback)
+                            and last_discovery is not None
                             and clock() >= minimum_scan_end and clock() - last_discovery >= 2.5):
                         notes.append(SETTLED_NOTE)
                         break

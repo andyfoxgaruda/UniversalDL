@@ -24,7 +24,8 @@ ENTRYPOINT ["udl-start"]
 
 FROM dependencies AS browser
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
-RUN python -m playwright install --with-deps chromium --only-shell \
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && python -m playwright install --with-deps chromium --only-shell \
     && chmod -R a+rX /opt/playwright && rm -rf /var/lib/apt/lists/*
 USER udl
 CMD ["browser"]
