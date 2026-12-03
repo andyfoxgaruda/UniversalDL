@@ -1,0 +1,23 @@
+name: Docker smoke test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Validate the Gluetun Compose override
+        env:
+          UDL_STORAGE_ID: ci-config-only
+          UDL_ADMIN_PASSWORD: ci-config-placeholder
+          UDL_SESSION_SECRET: ci-config-placeholder-session-secret
+        run: docker compose -f docker-compose.yml -f docker-compose.gluetun.yml config --quiet
+      - name: Build and test the Docker deployment
+        run: sh tests/docker-smoke.sh

@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+.venv/
+.tools/
+compose.dockhand.yml
+__pycache__/
+.pytest_cache/
+*.pyc
+*.db*
+cookies.txt
+*.pem
+*.key
+coverage/

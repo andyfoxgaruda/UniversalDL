@@ -1,0 +1,22 @@
+services:
+  egress:
+    command: ["python", "-m", "tests.docker_fixture", "proxy"]
+    environment:
+      PYTHONPATH: /fixtures:/opt/universaldl
+    volumes:
+      - ./tests:/fixtures/tests:ro
+  fixture:
+    image: universaldl-app:local
+    entrypoint: ["python", "-m", "tests.docker_fixture", "origin"]
+    environment:
+      PYTHONPATH: /fixtures:/opt/universaldl
+    volumes:
+      - ./tests:/fixtures/tests:ro
+    networks: [restricted]
+    read_only: true
+    tmpfs: ["/tmp:mode=1777,size=128m"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/main.mp4', timeout=3).close()"]
+      interval: 2s
+      timeout: 4s
+      retries: 25

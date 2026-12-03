@@ -1,0 +1,14 @@
+.git
+.github
+.env
+.env.*
+.venv
+.tools
+compose.dockhand.yml
+**/cookies.txt
+**/*.pem
+**/*.key
+**/__pycache__
+.pytest_cache
+**/*.db*
+tests

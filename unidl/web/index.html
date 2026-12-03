@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#14161b">
+  <title>UniversalDL</title>
+  <link rel="icon" href="/assets/icon.svg">
+  <link rel="manifest" href="/assets/app.webmanifest">
+  <link rel="stylesheet" href="/assets/style.css">
+  <script src="/assets/app.js" defer></script>
+</head>
+<body>
+  <section id="sign-in" class="login" hidden>
+    <form id="login-form" class="panel">
+      <img src="/assets/icon.svg" width="48" height="48" alt="">
+      <h1>UniversalDL</h1>
+      <p>Sign in to manage your downloads.</p>
+      <label>Admin password<input id="password" type="password" name="password" autocomplete="current-password" required></label>
+      <button class="primary">Sign in</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <div id="workspace" class="shell" hidden>
+    <aside class="sidebar">
+      <a class="brand" href="#dashboard"><img src="/assets/icon.svg" width="36" height="36" alt=""><strong>Universal<span>DL</span></strong></a>
+      <nav aria-label="Workspace">
+        <a href="#dashboard" data-page="dashboard"><span aria-hidden="true">▦</span>Dashboard</a>
+        <a href="#queue" data-page="queue"><span aria-hidden="true">☷</span>Queue <span id="queue-count" class="count"></span></a>
+        <a href="#history" data-page="history"><span aria-hidden="true">◷</span>History</a>
+        <a href="#settings" data-page="settings"><span aria-hidden="true">⚙</span>Settings</a>
+        <a href="#diagnostics" data-page="diagnostics"><span aria-hidden="true">≋</span>Diagnostics</a>
+      </nav>
+      <section class="volume">
+        <div class="spread"><strong>Media storage</strong><i class="dot" id="storage-dot"></i></div>
+        <p id="storage-path">Checking volume…</p>
+        <progress id="storage-meter" max="100" value="0"></progress>
+        <small id="storage-summary"></small>
+      </section>
+      <div class="preferences"><button id="theme" class="quiet" type="button">Light mode</button><button id="logout" class="quiet" type="button">Sign out</button></div>
+    </aside>
+
+    <main id="main">
+      <header class="page-header">
+        <div><h1 id="page-title">Dashboard</h1><p id="page-intro">Discover, download, and save videos to your media library.</p></div>
+        <span class="connection" id="worker-health"><i class="dot"></i>Connecting</span>
+      </header>
+      <div id="notice" class="notice" role="status" hidden></div>
+
+      <section id="dashboard" class="view">
+        <form id="download-form" class="panel submit">
+          <div class="spread form-heading"><div><h2>New download</h2><p>Paste a page or a direct video link to get started.</p></div><button id="batch" class="quiet" type="button" aria-pressed="false">Batch URLs</button></div>
+          <label class="sr-only" for="urls">Video or webpage URLs</label>
+          <div class="url-field"><span aria-hidden="true">↗</span><textarea id="urls" rows="1" placeholder="https://example.com/video" required></textarea><button id="paste" class="secondary" type="button">Paste</button></div>
+          <div class="options">
+            <label>Quality<select id="quality" name="quality"><option value="">Default quality</option><option value="0">Best available</option><option value="2160">Up to 2160p</option><option value="1080">Up to 1080p</option><option value="720">Up to 720p</option><option value="480">Up to 480p</option></select></label>
+            <label>Output folder<select id="folder" name="folder"><option value="">Default folder</option></select></label>
+            <label>Discovery mode<select id="discovery-mode" name="mode"><option value="auto">Automatic</option><option value="manual">Review candidates</option></select></label>
+          </div>
+          <details id="advanced">
+            <summary>Advanced options</summary>
+            <div class="options extra">
+              <label>Filename<input id="filename" name="filename" maxlength="150" placeholder="Use video title"></label>
+              <label>Extraction engine<select id="engine" name="engine"><option value="auto">Automatic fallbacks</option></select></label>
+              <label>Container<select name="container"><option value="">Default container</option><option value="source">Source</option><option value="mp4">MP4</option><option value="mkv">MKV</option></select></label>
+              <label>Live limit (seconds)<input type="number" name="live_seconds" min="5" max="86400" placeholder="Use default"></label>
+              <label class="check"><input type="checkbox" name="deep"> Deep discovery</label>
+            </div>
+          </details>
+          <div class="form-actions"><button class="primary" id="submit-download" value="download">Download</button><button class="secondary" value="analyze">Analyze only</button></div>
+        </form>
+
+        <div class="overview">
+          <section class="panel"><header class="spread"><h2>Current activity</h2><a href="#queue">View queue</a></header><div id="activity"></div></section>
+          <section class="panel"><header class="spread"><h2>Recent downloads</h2><a href="#history">View history</a></header><div id="recent"></div></section>
+        </div>
+      </section>
+
+      <section id="queue" class="view panel" hidden>
+        <div class="table-tools"><label class="check"><input id="select-all" type="checkbox"> Select all</label><select id="bulk-action" aria-label="Bulk action"><option value="pause">Pause</option><option value="resume">Resume</option><option value="cancel">Cancel</option><option value="retry">Retry</option><option value="delete">Remove entries</option></select><button class="secondary" id="bulk-run">Apply</button></div>
+        <div id="queue-jobs"></div>
+        <div class="pagination"><button id="queue-prev" class="quiet">Previous</button><span id="queue-page"></span><button id="queue-next" class="quiet">Next</button></div>
+      </section>
+
+      <section id="history" class="view panel" hidden>
+        <form id="history-filter" class="table-tools"><input name="q" aria-label="Search history" placeholder="Search by title, source, or file"><select name="state" aria-label="Filter status"><option value="">All outcomes</option><option value="completed">Completed</option><option value="failed">Failed</option><option value="cancelled">Cancelled</option><option value="analyzed">Analyzed</option></select><select name="sort" aria-label="Sort history"><option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="size">Largest first</option><option value="title">Title</option></select><button class="secondary">Search</button></form>
+        <div id="history-jobs"></div>
+        <div class="pagination"><button id="history-prev" class="quiet">Previous</button><span id="history-page"></span><button id="history-next" class="quiet">Next</button></div>
+      </section>
+
+      <section id="settings" class="view panel" hidden><form id="settings-form"><div id="settings-fields"></div><button class="primary">Save settings</button></form></section>
+      <section id="diagnostics" class="view" hidden>
+        <div id="checks" class="checks"></div>
+        <form id="test-form" class="panel">
+          <h2>Test a webpage</h2><p>Run discovery and review the result from each engine.</p>
+          <label>Webpage URL<input name="url" type="url" placeholder="https://example.com/video" required></label>
+          <button class="primary">Run analysis</button>
+        </form>
+        <section class="panel"><header class="spread"><h2>Recent errors</h2><button id="copy-diagnostics" class="quiet">Copy report</button></header><div id="diagnostic-events"></div></section>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="job-dialog" aria-labelledby="dialog-title">
+    <header class="spread"><div><h2 id="dialog-title">Job details</h2><p id="dialog-meta"></p></div><button id="close-dialog" class="quiet">Close</button></header>
+    <div id="job-summary"></div>
+    <div id="job-operations" class="row-actions"></div>
+    <div id="job-preview"></div>
+    <section><h3>Discovered media</h3><div id="candidate-list"></div></section>
+    <section><header class="spread"><h3>Extraction log</h3><button id="copy-log" class="quiet">Copy log</button></header><div id="job-log"></div></section>
+  </dialog>
+</body>
+</html>

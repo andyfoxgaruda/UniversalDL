@@ -1,0 +1,47 @@
+services:
+  worker:
+    environment:
+      UDL_EGRESS_PROXY: http://vpn-bridge:3128
+    depends_on:
+      vpn-bridge: {condition: service_started}
+
+  browser:
+    environment:
+      UDL_EGRESS_PROXY: http://vpn-bridge:3128
+    depends_on:
+      vpn-bridge: {condition: service_started}
+
+  egress:
+    network_mode: "container:${UDL_GLUETUN_CONTAINER:-gluetun}"
+    networks: !reset {}
+    environment:
+      UDL_PROXY_SOCKET: /run/udl-egress/proxy.sock
+      UDL_GLUETUN_HEALTH_PORT: ${UDL_GLUETUN_HEALTH_PORT:-9999}
+    volumes:
+      - vpn-socket:/run/udl-egress
+    healthcheck:
+      test: ["CMD", "python", "-m", "unidl.egress", "check-vpn"]
+      start_period: 30s
+
+  vpn-bridge:
+    image: universaldl-egress:local
+    pull_policy: never
+    command: ["python", "-m", "unidl.egress", "bridge"]
+    environment:
+      UDL_PROXY_SOCKET: /run/udl-egress/proxy.sock
+    volumes:
+      - vpn-socket:/run/udl-egress:ro
+    networks: [restricted]
+    depends_on:
+      egress: {condition: service_healthy}
+    restart: unless-stopped
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 96m
+    cpus: 0.5
+    pids_limit: 32
+
+volumes:
+  vpn-socket: {}
