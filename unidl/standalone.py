@@ -11,16 +11,17 @@ from .config import DATA
 
 def web_environment(shared):
     env = shared.copy()
-    for name, filename in (("UDL_ADMIN_PASSWORD", "admin-password"), ("UDL_SESSION_SECRET", "session-secret")):
-        if env.get(name) or env.get(name + "_FILE"):
-            continue
-        path = DATA / filename
+    legacy = DATA / "admin-password"
+    if not (env.get("UDL_ADMIN_PASSWORD") or env.get("UDL_ADMIN_PASSWORD_FILE")) and legacy.is_file():
+        env["UDL_ADMIN_PASSWORD_FILE"] = str(legacy)
+    if not (env.get("UDL_SESSION_SECRET") or env.get("UDL_SESSION_SECRET_FILE")):
+        path = DATA / "session-secret"
         try:
             with path.open("x") as file:
                 file.write(secrets.token_urlsafe(32) + "\n")
         except FileExistsError:
             pass
-        env[name + "_FILE"] = str(path)
+        env["UDL_SESSION_SECRET_FILE"] = str(path)
     return env
 
 

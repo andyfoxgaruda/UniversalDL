@@ -40,7 +40,10 @@ def application(directory):
                                 '<video><source src="/main.mp4"></video><iframe src="/frame"></iframe>'
                                 '<script type="application/ld+json">{"contentUrl":"/invalid.mp4"}</script>')
         if path == "dynamic":
-            return HTMLResponse('<title>Browser fixture</title><iframe src="/frame"></iframe>')
+            return HTMLResponse('<title>Browser fixture</title><iframe src="/frame"></iframe>'
+                                "<script>fetch('/ad.mp4').catch(() => {});</script>")
+        if path == "ads-only":
+            return HTMLResponse('<video src="/ad.mp4"></video>')
         if path == "qualities":
             return HTMLResponse('<title>Quality fixture</title><video><source src="/main.mp4">'
                                 '<source src="/high.mp4"></video>')

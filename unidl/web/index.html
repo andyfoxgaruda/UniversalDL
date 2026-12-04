@@ -11,6 +11,18 @@
   <script src="/assets/app.js" defer></script>
 </head>
 <body>
+  <section id="setup" class="login" hidden>
+    <form id="setup-form" class="panel">
+      <img src="/assets/icon.svg" width="48" height="48" alt="">
+      <h1>Set up UniversalDL</h1>
+      <p id="setup-storage" role="status"></p>
+      <p id="setup-storage-help" hidden>Check that your download directory is mounted as /downloads and contains .universaldl-storage. You can finish setup now and fix the mount later.</p>
+      <p id="setup-local-only" hidden>Open UniversalDL directly on your local network at port 8787 to create the first password.</p>
+      <label id="setup-password-label">Choose a password<input name="password" type="password" autocomplete="new-password" minlength="6" maxlength="128" required></label>
+      <button id="setup-submit" class="primary">Finish setup</button>
+      <p id="setup-error" class="error" role="alert"></p>
+    </form>
+  </section>
   <section id="sign-in" class="login" hidden>
     <form id="login-form" class="panel">
       <img src="/assets/icon.svg" width="48" height="48" alt="">
@@ -91,6 +103,13 @@
 
       <section id="settings" class="view panel" hidden>
         <form id="settings-form"><div id="settings-fields"></div><button class="primary">Save settings</button></form>
+        <hr>
+        <h2>Change password</h2>
+        <form id="change-password-form" class="settings-password">
+          <label>Current password<input name="current_password" type="password" autocomplete="current-password" required></label>
+          <label>New password<input name="password" type="password" autocomplete="new-password" minlength="6" maxlength="128" required></label>
+          <button class="secondary">Change password</button>
+        </form>
         <hr>
         <h2>Browser extension tokens</h2>
         <p><a href="/api/extension/package/chromium">Download for Chrome, Edge, or Brave</a> ·

@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import secrets
@@ -58,7 +59,41 @@ def rate(request, group, maximum, period):
 
 
 def signed(value):
-    return hmac.new(secret("UDL_SESSION_SECRET").encode(), value.encode(), hashlib.sha256).hexdigest()
+    password = saved_password()
+    key = secret("UDL_SESSION_SECRET") + (":" + password if password else "")
+    return hmac.new(key.encode(), value.encode(), hashlib.sha256).hexdigest()
+
+
+def saved_password():
+    with db.connect() as conn:
+        row = conn.execute("SELECT value FROM runtime WHERE key='admin_password'").fetchone()
+    return row[0] if row else None
+
+
+def password_hash(value, salt=None):
+    salt = salt or secrets.token_hex(16)
+    digest = hashlib.scrypt(value.encode(), salt=bytes.fromhex(salt), n=32768, r=8, p=1, maxmem=64 * 1024 * 1024)
+    return salt + ":" + digest.hex()
+
+
+async def check_password(value, stored):
+    if stored:
+        computed = await asyncio.to_thread(password_hash, value, stored.split(":", 1)[0])
+        return hmac.compare_digest(computed, stored)
+    legacy = secret("UDL_ADMIN_PASSWORD")
+    return bool(legacy) and hmac.compare_digest(value.encode(), legacy.encode())
+
+
+def setup_allowed(request):
+    if not request.client or any(key in request.headers for key in
+                                 ("forwarded", "x-forwarded-for", "x-forwarded-proto", "x-real-ip")):
+        return False
+    try:
+        peer = ipaddress.ip_address(request.client.host)
+    except ValueError:
+        return False
+    return peer.is_loopback or any(peer in ipaddress.ip_network(network) for network in
+                                   ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"))
 
 
 def authenticate(request: Request):
@@ -92,6 +127,14 @@ def authenticate(request: Request):
 
 class Login(BaseModel):
     password: str = Field(max_length=512)
+
+
+class SetupPassword(BaseModel):
+    password: str = Field(min_length=6, max_length=128)
+
+
+class ChangePassword(SetupPassword):
+    current_password: str = Field(max_length=512)
 
 
 class Submission(BaseModel):
@@ -171,8 +214,8 @@ async def notifications():
 
 @asynccontextmanager
 async def lifespan(_):
-    if len(secret("UDL_ADMIN_PASSWORD")) < 16 or len(secret("UDL_SESSION_SECRET")) < 32:
-        raise RuntimeError("Configure UDL_ADMIN_PASSWORD (16+ characters) and UDL_SESSION_SECRET (32+ characters)")
+    if len(secret("UDL_SESSION_SECRET")) < 32:
+        raise RuntimeError("Configure UDL_SESSION_SECRET with at least 32 characters")
     db.init()
     task = asyncio.create_task(notifications())
     try:
@@ -242,14 +285,58 @@ async def login(payload: Login, request: Request, response: Response):
     rate(request, "login", 8, 300)
     if request.headers.get("x-udl-client") != "web":
         raise HTTPException(403, "Missing browser request header")
-    if not hmac.compare_digest(payload.password.encode(), secret("UDL_ADMIN_PASSWORD").encode()):
+    if not await check_password(payload.password, saved_password()):
         raise HTTPException(401, "Invalid password")
+    return issue_session(request, response)
+
+
+def issue_session(request, response):
     nonce = secrets.token_urlsafe(24)
     value = f"{int(time.time())}.{nonce}"
     response.set_cookie(COOKIE, value + "." + signed(value), max_age=SESSION_AGE,
                         secure=os.getenv("UDL_SECURE_COOKIE", "0") == "1" or request.url.scheme == "https",
                         httponly=True, samesite="strict")
     return {"csrf": signed("csrf." + nonce)}
+
+
+@app.get("/api/setup")
+async def setup_status(request: Request):
+    needed = not saved_password() and not secret("UDL_ADMIN_PASSWORD")
+    allowed = needed and setup_allowed(request)
+    return {"needed": needed, "allowed": allowed, "storage": storage_status() if allowed else None}
+
+
+@app.post("/api/setup")
+async def setup_account(payload: SetupPassword, request: Request, response: Response):
+    if not setup_allowed(request) or request.headers.get("x-udl-client") != "web":
+        raise HTTPException(403, "Open UniversalDL directly on your local network to set it up")
+    rate(request, "setup", 5, 60)
+    if secret("UDL_ADMIN_PASSWORD") or saved_password():
+        raise HTTPException(409, "Setup has already been completed")
+    encoded = await asyncio.to_thread(password_hash, payload.password)
+    with db.connect(True) as conn:
+        if not conn.execute("INSERT OR IGNORE INTO runtime VALUES ('admin_password',?)", (encoded,)).rowcount:
+            raise HTTPException(409, "Setup has already been completed")
+    return issue_session(request, response)
+
+
+@app.post("/api/account/password")
+async def change_password(payload: ChangePassword, request: Request, response: Response, auth=Depends(authenticate)):
+    if auth != "session":
+        raise HTTPException(403, "Sign in to change the password")
+    rate(request, "password", 8, 300)
+    old = saved_password()
+    if not await check_password(payload.current_password, old):
+        raise HTTPException(403, "Current password is incorrect")
+    encoded = await asyncio.to_thread(password_hash, payload.password)
+    with db.connect(True) as conn:
+        if old:
+            updated = conn.execute("UPDATE runtime SET value=? WHERE key='admin_password' AND value=?", (encoded, old))
+        else:
+            updated = conn.execute("INSERT OR IGNORE INTO runtime VALUES ('admin_password',?)", (encoded,))
+        if not updated.rowcount:
+            raise HTTPException(409, "The password changed. Sign in again.")
+    return issue_session(request, response)
 
 
 @app.get("/api/session")

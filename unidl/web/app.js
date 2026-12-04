@@ -55,7 +55,7 @@ async function api(path, {method = "GET", data} = {}) {
   const headers = {};
   if (data !== undefined) headers["Content-Type"] = "application/json";
   if (csrf) headers["X-CSRF-Token"] = csrf;
-  if (path === "/api/login") headers["X-UDL-Client"] = "web";
+  if (path === "/api/login" || path === "/api/setup") headers["X-UDL-Client"] = "web";
   const response = await fetch(path, {method, headers, body: data === undefined ? undefined : JSON.stringify(data)});
   if (response.status === 401 && path !== "/api/login") showLogin();
   if (!response.ok) {
@@ -71,6 +71,7 @@ function showLogin() {
   live = null;
   if (by("job-dialog").open) by("job-dialog").close();
   by("workspace").hidden = true;
+  by("setup").hidden = true;
   by("sign-in").hidden = false;
 }
 function empty(parent, headline, text) {
@@ -351,6 +352,7 @@ by("extension-token-form").onsubmit = async event => {
 async function enable(data) {
   csrf = data.csrf;
   by("sign-in").hidden = true;
+  by("setup").hidden = true;
   by("workspace").hidden = false;
   const shared = sessionStorage.getItem("udl-shared");
   if (shared) {
@@ -395,6 +397,30 @@ by("login-form").onsubmit = async event => {
     by("password").value = "";
     await enable(data);
   } catch (error) { by("login-error").textContent = error.message; }
+};
+by("setup-form").onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  by("setup-submit").disabled = true;
+  try {
+    const data = await api("/api/setup", {method: "POST", data: {password: form.elements.password.value}});
+    form.reset();
+    await enable(data);
+  } catch (error) {
+    by("setup-error").textContent = error.message;
+  } finally {
+    by("setup-submit").disabled = false;
+  }
+};
+by("change-password-form").onsubmit = async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  try {
+    const data = await api("/api/account/password", {method: "POST", data: Object.fromEntries(new FormData(form))});
+    form.reset();
+    await enable(data);
+    notify("Password changed");
+  } catch (error) { notify(error.message, true); }
 };
 by("logout").onclick = () => api("/api/logout", {method: "POST"}).then(showLogin).catch(error => notify(error.message, true));
 by("batch").onclick = () => {
@@ -489,5 +515,20 @@ window.addEventListener("hashchange", renderPage);
 setInterval(() => {
   if (csrf) Promise.all([readStorage(), diagnostics()]).catch(() => {});
 }, 16000);
-api("/api/session").then(enable).catch(showLogin);
+async function openDashboard() {
+  try {
+    const state = await api("/api/setup");
+    if (state.needed) {
+      by("setup").hidden = false;
+      by("setup-local-only").hidden = state.allowed;
+      by("setup-password-label").hidden = !state.allowed;
+      by("setup-submit").hidden = !state.allowed;
+      by("setup-storage").textContent = state.storage?.available ? "Download storage is ready." : state.storage?.error || "";
+      by("setup-storage-help").hidden = !state.allowed || state.storage?.available;
+      return;
+    }
+    await enable(await api("/api/session"));
+  } catch { showLogin(); }
+}
+openDashboard();
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});

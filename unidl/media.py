@@ -11,8 +11,19 @@ from .net import url
 FORMATS = {"mp4", "webm", "mkv", "mov", "ts", "m4v", "avi", "ogv", "flv"}
 MANIFESTS = {"hls", "dash"}
 ADS = re.compile(r"(?:^|[/.?&=_-])(?:ads?|advert(?:isement)?s?|preroll|promo|preview|trailer|bumper|background)(?:$|[/.?&=_-])", re.I)
+AD_PATH = re.compile(r"(?:^|[/._-])(?:ads?|advert(?:isement)?s?|pre[-_]?roll|mid[-_]?roll|post[-_]?roll|vast|vpaid)(?:$|[/._-])", re.I)
+AD_HOSTS = ("doubleclick.net", "googlesyndication.com", "googleadservices.com")
 SEGMENT = re.compile(r"(?:[/.=_-](?:seg(?:ment)?|chunk|frag(?:ment)?|init)[-_.\d]|\.m4s(?:$|\?))", re.I)
 ATTR = re.compile(r'(?:^|,)([A-Z0-9-]+)=(?:"([^"]*)"|([^,]*))')
+
+
+def is_ad_host(value):
+    host = (urlsplit(value).hostname or "").rstrip(".")
+    return any(host == domain or host.endswith("." + domain) for domain in AD_HOSTS)
+
+
+def is_ad_media(value):
+    return is_ad_host(value) or bool(AD_PATH.search(urlsplit(value).path))
 
 
 @dataclass
@@ -201,7 +212,7 @@ def resolution_order(height, quality):
 
 def selection_key(item, quality):
     path = urlsplit(item.url).path
-    looks_secondary = bool(ADS.search(path) or SEGMENT.search(path))
+    looks_secondary = bool(is_ad_media(item.url) or ADS.search(path) or SEGMENT.search(path))
     short_clip = bool(item.duration and item.duration < 16)
     video_only = item.audio is False and not item.audio_url and item.kind not in MANIFESTS
     resolution = max(resolution_order(height, quality) for height in (item.renditions or [item.height]))

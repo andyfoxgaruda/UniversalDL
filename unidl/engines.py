@@ -11,7 +11,7 @@ from .browser import SETTLED_NOTE
 from .config import PROXY
 from .download import describe_progressive
 from .fetch import context_headers, fetch_failure, read_prefix, stream
-from .media import MANIFESTS, SEGMENT, Candidate, detect, inspect, positive_int, rank, selection_key
+from .media import MANIFESTS, SEGMENT, Candidate, detect, inspect, is_ad_media, positive_int, rank, selection_key
 from .net import origin, url
 from .proc import ToolFailure, run
 from .suggest import MEDIA_URL, address, extract_refs
@@ -221,7 +221,8 @@ async def discover(ctx, progress, browser_slots):
     limit = 45 if ctx.options["deep"] else 23
     for name in order:
         if name == "browser" and picked == "auto" and ctx.options["mode"] == "auto" and not ctx.options["deep"]:
-            usable = [item for item in seen.values() if item.status == "validated" and not SEGMENT.search(urlsplit(item.url).path)]
+            usable = [item for item in seen.values() if item.status == "validated" and not is_ad_media(item.url)
+                      and not SEGMENT.search(urlsplit(item.url).path)]
             if quality and any((item.height == quality or quality in item.renditions)
                                and (item.audio is not False or item.audio_url) and selection_key(item, quality)[1] for item in usable):
                 ctx.log(name, "Deferred browser scan because a lightweight source matches the requested resolution")

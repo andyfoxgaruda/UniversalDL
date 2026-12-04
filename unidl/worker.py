@@ -12,7 +12,7 @@ from .config import DATA, MEDIA
 from .download import download, probe, source_format, verify
 from .engines import Context, discover
 from .fetch import client
-from .media import SEGMENT, Candidate
+from .media import SEGMENT, Candidate, is_ad_media
 from .proc import ToolFailure, run
 from .storage import StorageUnavailable, confined, filename, folder_path, require_storage, working_directory
 
@@ -179,6 +179,7 @@ class Worker:
                     db.update(key, state="analyzed", error=issue, command=None)
                     return
                 attempted = set()
+                skipped_ads = set()
                 failure = None
 
                 async def try_candidates(pool):
@@ -186,6 +187,11 @@ class Worker:
                     validated = [item for item in pool if item.status == "validated" and item.id not in attempted
                                  and (not job["selected"] or job["selected"] == item.id)]
                     for item in validated[:8]:
+                        if not job["selected"] and is_ad_media(item.url):
+                            if item.id not in skipped_ads:
+                                skipped_ads.add(item.id)
+                                note("downloading", "Skipped a likely advertisement")
+                            continue
                         if SEGMENT.search(item.url) and not job["selected"] and item.kind in {"ts", "mp4", "m4v"}:
                             continue
                         attempted.add(item.id)
@@ -230,7 +236,7 @@ class Worker:
                 deferred = options["engine"] == "auto" and "browser" in settings["engines"] and not any(
                     item.engine == "browser" for item in rows
                 )
-                if attempted and not job["selected"] and (deferred or ctx.browser_settled):
+                if (attempted or skipped_ads) and not job["selected"] and (deferred or ctx.browser_settled):
                     extended = options["deep"] or ctx.browser_settled
                     if ctx.browser_settled:
                         note("browser", "Retrying with the full scan window after the initial sources failed")
@@ -243,6 +249,8 @@ class Worker:
                         return
                 if failure:
                     raise ToolFailure(failure)
+                if skipped_ads:
+                    raise ToolFailure("Only likely advertisements were found. Automatic download skipped.")
                 if any(item.drm for item in rows):
                     raise ToolFailure("Encrypted or DRM-protected media is unsupported")
                 if page_failures and not any(item.status == "validated" for item in rows):

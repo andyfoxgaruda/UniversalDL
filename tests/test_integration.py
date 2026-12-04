@@ -106,6 +106,24 @@ def test_progressive_variants_rank_by_measured_height(tmp_path, monkeypatch, med
     assert {row["height"] for row in choices if row["status"] == "validated"} == {180, 360}
 
 
+def test_automatic_worker_does_not_save_ad_only_result(tmp_path, monkeypatch, media_files):
+    root = disk(tmp_path, monkeypatch)
+    monkeypatch.setattr(db, "DATA", tmp_path / "config")
+    db.init()
+    key, _ = db.submit(SOURCE + "/ads-only", options(engine="static"))
+
+    async def task(port):
+        async with proxy_for(port, monkeypatch):
+            await worker.Worker().process(db.claim(True), config())
+
+    with listen(application(media_files)) as port:
+        asyncio.run(task(port))
+    result = db.get(key)
+    assert result["state"] == "failed"
+    assert "Only likely advertisements" in result["error"]
+    assert not list(root.glob("*.mp4"))
+
+
 @pytest.mark.parametrize("name,kind", [
     ("playlist.m3u8", "hls"), ("fmp4.m3u8", "hls"), ("manifest.mpd", "dash"), ("master.m3u8", "hls"),
 ])
@@ -195,6 +213,8 @@ def test_chromium_nested_delayed_and_session_headers(tmp_path, monkeypatch, medi
             rows, notes, protected = await scan(SOURCE + "/dynamic", 15, False, proxy=proxy)
             assert any("Chromium launched" in note for note in notes)
             assert SETTLED_NOTE in notes
+            assert "Blocked 1 likely ad request" in notes
+            assert not any(row.url.endswith("/ad.mp4") for row in rows)
             assert not protected
             found = next(row for row in rows if row.url.endswith("/protected-endpoint"))
             assert found.headers["x-media-fixture"] == "required"
@@ -207,6 +227,27 @@ def test_chromium_nested_delayed_and_session_headers(tmp_path, monkeypatch, medi
 
     with listen(application(media_files)) as port:
         asyncio.run(task(port))
+
+
+def test_frontend_first_run_wizard(tmp_path, monkeypatch):
+    if not os.getenv("PLAYWRIGHT_BROWSERS_PATH") and os.name == "nt":
+        pytest.skip("Set PLAYWRIGHT_BROWSERS_PATH for local Chromium integration")
+    disk(tmp_path, monkeypatch)
+    monkeypatch.setattr(db, "DATA", tmp_path / "config")
+    monkeypatch.delenv("UDL_ADMIN_PASSWORD", raising=False)
+    monkeypatch.setenv("UDL_SESSION_SECRET", "x" * 40)
+    with listen(api.app) as port, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        page = browser.new_page(viewport={"width": 390, "height": 844})
+        page.goto(f"http://127.0.0.1:{port}")
+        page.get_by_text("Download storage is ready.").wait_for()
+        page.get_by_label("Choose a password").fill("simple1")
+        page.get_by_role("button", name="Finish setup").click()
+        page.get_by_role("heading", name="New download").wait_for()
+        page.reload()
+        page.get_by_role("heading", name="New download").wait_for()
+        assert not page.get_by_role("heading", name="Set up UniversalDL").is_visible()
+        browser.close()
 
 
 def test_frontend_login_submit_and_mobile(tmp_path, monkeypatch):

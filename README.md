@@ -8,9 +8,9 @@ Normal browser scans finish once playable media has been observed and the candid
 
 ### Single-container quick start
 
-Use [compose.simple.yml](compose.simple.yml) for one Linux amd64 container. Save the [Chromium sandbox profile](deploy/chromium-seccomp.json) as `chromium-seccomp.json` beside it. Mount the HDD, create its downloads directory, and place an empty `.universaldl-storage` marker there while the HDD is mounted. The directory must be writable by UID/GID 1000. Run `docker compose -f compose.simple.yml up -d` and open port 8787. Read the generated administrator password with `docker exec universaldl cat /data/admin-password`. The password and session key persist in the config volume.
+Use [compose.simple.yml](compose.simple.yml) for one Linux amd64 container. Save the [Chromium sandbox profile](deploy/chromium-seccomp.json) as `chromium-seccomp.json` beside it. Mount the HDD, create its downloads directory, and place an empty `.universaldl-storage` marker there while the HDD is mounted. The directory must be writable by UID/GID 1000. Run `docker compose -f compose.simple.yml up -d` and open `http://<server-LAN-IP>:8787` directly to choose a password and review storage. The wizard runs once. Keep the port on your trusted LAN and complete setup before exposing the dashboard through a reverse proxy.
 
-To skip the password lookup on a fresh install, set `UDL_ADMIN_PASSWORD` to at least 16 characters in Dockhand's stack environment. The standalone image generates its own session key. For an existing install, keep the same data directory and password setup. The HDD marker and sandbox profile are one-time host setup. The marker prevents a missing disk from redirecting downloads to the system drive.
+To provision a fresh install without the wizard, set `UDL_ADMIN_PASSWORD` in Dockhand's stack environment. For an existing install, sign in with your current password and use **Settings → Change password**. Passwords chosen in the UI must be at least six characters. Changing the password signs out other dashboard sessions. The HDD marker and sandbox profile are one-time host setup. The marker prevents a missing disk from redirecting downloads to the system drive.
 
 On the Debian server, create the marker only after confirming the disk is mounted. Change `/mnt/media/downloads` if you mapped another folder.
 

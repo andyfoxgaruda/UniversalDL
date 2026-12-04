@@ -9,7 +9,7 @@ from playwright.async_api import async_playwright
 
 from .config import PROXY
 from .fetch import context_headers
-from .media import ADS, SEGMENT, Candidate
+from .media import ADS, SEGMENT, Candidate, is_ad_host, is_ad_media
 from .net import url
 from .suggest import MEDIA_URL, address, extract_refs
 
@@ -116,7 +116,7 @@ async def scan(page_url, seconds, deep, cookies=(), mode="low", proxy=PROXY):
     def add(raw, base, *, headers=None, confidence=0.48, meta=None, media_response=False):
         nonlocal last_discovery, has_media_response
         target = address(base, raw)
-        if not target or (len(seen) >= 130 and target not in seen):
+        if not target or is_ad_media(target) or (len(seen) >= 130 and target not in seen):
             return
         old = seen.get(target)
         if old is None:
@@ -154,6 +154,12 @@ async def scan(page_url, seconds, deep, cookies=(), mode="low", proxy=PROXY):
                     url(route.request.url)
                 except ValueError:
                     await route.abort()
+                    return
+                resource = route.request.resource_type
+                if (is_ad_host(route.request.url)
+                        or resource in {"media", "fetch", "xhr"} and is_ad_media(route.request.url)):
+                    counters["ad requests blocked"] += 1
+                    await route.abort("blockedbyclient")
                     return
                 if route.request.resource_type in ({"font", "image"} if mode == "low" else {"font"}):
                     await route.abort()
@@ -280,6 +286,9 @@ async def scan(page_url, seconds, deep, cookies=(), mode="low", proxy=PROXY):
     notes.append(f"Observed {counters['video elements']} media elements, {counters['media requests']} media requests and {counters['manifest hints']} manifest hints")
     if counters["blob or MediaSource activity"]:
         notes.append("Observed blob or MediaSource playback. Only retrievable HTTP sources are offered.")
+    blocked = counters["ad requests blocked"]
+    if blocked:
+        notes.append(f"Blocked {blocked} likely ad request{'s' if blocked != 1 else ''}")
     return list(seen.values()), notes, bool(counters["encrypted playback signals"])
 
 

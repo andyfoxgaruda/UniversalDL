@@ -50,3 +50,41 @@ def test_webhook_and_frontend_shell(server):
     assert server.get("/assets/app.js").status_code == 200
     assert server.get("/assets/app.webmanifest").json()["share_target"]["action"] == "/share"
     assert server.get("/sw.js").status_code == 200
+
+
+def test_first_run_wizard_is_local_and_one_time(server, monkeypatch):
+    monkeypatch.delenv("UDL_ADMIN_PASSWORD")
+    headers = {"X-UDL-Client": "web"}
+    with TestClient(api.app, client=("203.0.113.1", 1234)) as remote:
+        assert remote.get("/api/setup").json() == {"needed": True, "allowed": False, "storage": None}
+        assert remote.post("/api/setup", headers=headers, json={"password": "my-pass"}).status_code == 403
+    with TestClient(api.app, client=("192.168.1.10", 1234)) as local:
+        assert local.get("/api/setup").json()["allowed"]
+        assert local.post("/api/login", headers=headers, json={"password": ""}).status_code == 401
+        assert local.post("/api/setup", headers=headers | {"X-Forwarded-For": "192.168.1.10"},
+                          json={"password": "my-pass"}).status_code == 403
+        assert local.post("/api/setup", headers=headers, json={"password": "my-pass"}).status_code == 200
+        assert local.get("/api/session").status_code == 200
+        assert not local.get("/api/setup").json()["needed"]
+        assert local.post("/api/setup", headers=headers, json={"password": "another"}).status_code == 409
+    with TestClient(api.app) as restarted:
+        assert restarted.post("/api/login", headers=headers, json={"password": "my-pass"}).status_code == 200
+
+
+def test_change_existing_password_keeps_jobs_and_revokes_old_sessions(server):
+    headers = {"X-UDL-Client": "web"}
+    login = server.post("/api/login", headers=headers, json={"password": PASSWORD})
+    csrf = login.json()["csrf"]
+    old_cookie = server.cookies.get(api.COOKIE)
+    key, _ = db.submit("https://example.com/video", {"mode": "auto"})
+    change = {"X-CSRF-Token": csrf}
+    assert server.post("/api/account/password", headers=change, json={
+        "current_password": "bad", "password": "simple",
+    }).status_code == 403
+    assert server.post("/api/account/password", headers=change, json={
+        "current_password": PASSWORD, "password": "simple",
+    }).status_code == 200
+    assert server.get("/api/session", headers={"Cookie": api.COOKIE + "=" + old_cookie}).status_code == 401
+    assert server.post("/api/login", headers=headers, json={"password": PASSWORD}).status_code == 401
+    assert server.post("/api/login", headers=headers, json={"password": "simple"}).status_code == 200
+    assert db.get(key)["url"] == "https://example.com/video"
