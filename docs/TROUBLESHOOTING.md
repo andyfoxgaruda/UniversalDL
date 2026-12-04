@@ -27,6 +27,10 @@ Check the browser container log, the Docker seccomp profile path, and support fo
 
 Chromium blocks requests to known ad hosts and clearly marked ad media. Automatic downloads also skip validated sources with recognizable ad URLs. If the only sources look like ads, the job stops and explains why. Ads delivered as part of the main stream or from indistinguishable URLs can still slip through.
 
+When an HTTP download drops partway through, UniversalDL retries the same quality before trying a lower one. It resumes from the saved byte offset when the server supports ranges and supplies an ETag or Last-Modified validator. If the server rejects resume or the URL expires, the job log shows the failure. The retry limit is configurable in Settings.
+
+The HTTPS proxy's idle timeout applies to the whole tunnel. A large video can keep streaming after two minutes even when the downloader sends no additional data upstream.
+
 Open the job and review its extraction log. **Analyze only** and the Diagnostics test reveal engine responses, validation outcomes, and protected streams. Try Deep discovery or Chromium for pages that play media after JavaScript or inside embedded players. Select a validated candidate manually if the ranking picked an advertisement or a silent stream. A session requirement may need an authorized cookie file.
 
 If FFmpeg cannot remux a particular codec into MP4, select MKV or Source. Review Diagnostics for engine versions and startup status. DRM, unsupported encrypted manifests, protected keys, and unsupported transports are reported without attempting circumvention. Job logs and the copy-report controls omit candidate URLs and request credentials.

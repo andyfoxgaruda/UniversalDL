@@ -127,8 +127,23 @@ async def transfer(reader, writer):
         await writer.drain()
 
 
-async def tunnel(reader, writer, remote, upstream):
-    tasks = [asyncio.create_task(transfer(reader, upstream)), asyncio.create_task(transfer(remote, writer))]
+async def tunnel(reader, writer, remote, upstream, idle_timeout=120):
+    clock = asyncio.get_running_loop().time
+    last_activity = clock()
+
+    async def pump(source, target):
+        nonlocal last_activity
+        while data := await source.read(65536):
+            target.write(data)
+            await target.drain()
+            last_activity = clock()
+
+    async def wait_for_idle():
+        while (remaining := idle_timeout - (clock() - last_activity)) > 0:
+            await asyncio.sleep(remaining)
+
+    tasks = [asyncio.create_task(pump(reader, upstream)), asyncio.create_task(pump(remote, writer)),
+             asyncio.create_task(wait_for_idle())]
     try:
         await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
     finally:

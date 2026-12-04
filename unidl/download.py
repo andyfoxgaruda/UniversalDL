@@ -7,7 +7,10 @@ import shutil
 import tempfile
 import time
 from pathlib import Path
-from .fetch import context_headers, stream
+
+import httpx
+
+from .fetch import context_headers, fetch_failure, stream
 from .media import MANIFESTS, Candidate, inspect, resolution_order, scoped_headers
 from .proc import ToolFailure, run
 from .relay import relay
@@ -16,13 +19,42 @@ from .storage import require_storage
 RANGE = re.compile(r"bytes (\d+)-(\d+)/(\d+)")
 
 
-async def direct(http, address, headers, destination, settings, progress, guard):
+class IncompleteTransfer(ToolFailure):
+    pass
+
+
+async def direct(http, address, headers, destination, settings, progress, guard, report=None):
+    retries = min(settings["retries"], 3)
+    for attempt in range(retries + 1):
+        guard()
+        try:
+            return await transfer_file(http, address, headers, destination, settings, progress, guard, report)
+        except (httpx.TransportError, httpx.HTTPStatusError, IncompleteTransfer) as exc:
+            status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else None
+            retryable = status is None or status in {408, 425, 429, 500, 502, 503, 504}
+            if isinstance(exc, (httpx.RemoteProtocolError, httpx.ReadError)):
+                reason = "Source closed the connection before the transfer finished"
+            else:
+                reason = str(exc) if isinstance(exc, IncompleteTransfer) else fetch_failure(exc)
+            if not retryable or attempt == retries:
+                raise ToolFailure(reason) from None
+            if report:
+                report(f"{reason}. Retrying the same quality (retry {attempt + 1} of {retries})")
+            await asyncio.sleep(min(2 ** attempt, 5))
+
+
+async def transfer_file(http, address, headers, destination, settings, progress, guard, report):
     marker = destination.with_suffix(destination.suffix + ".json")
     offset = 0
     fingerprint = hashlib.sha256(address.encode()).hexdigest()
     validator = ""
     try:
         state = json.loads(marker.read_text())
+        if state["source"] == fingerprint and destination.is_file() and state.get("complete"):
+            expected = state.get("total")
+            if expected and destination.stat().st_size == expected:
+                progress(1.0, None, 0, expected)
+                return
         if state["source"] == fingerprint and state["validator"] and destination.is_file():
             offset = destination.stat().st_size
             validator = state["validator"]
@@ -35,29 +67,34 @@ async def direct(http, address, headers, destination, settings, progress, guard)
         if offset and response.status_code == 416:
             destination.unlink(missing_ok=True)
             marker.unlink(missing_ok=True)
-            return await direct(http, address, headers, destination, settings, progress, guard)
+            return await transfer_file(http, address, headers, destination, settings, progress, guard, report)
         response.raise_for_status()
         if response.headers.get("content-encoding", "identity") != "identity":
             raise ToolFailure("Server encoded the file despite an identity request")
         size = int(response.headers.get("content-length") or 0)
         if response.status_code == 206:
             match = RANGE.fullmatch(response.headers.get("content-range", ""))
-            if not match or int(match[1]) != offset or int(match[2]) + 1 != int(match[3]):
+            if not match or int(match[1]) != offset or not offset <= int(match[2]) < int(match[3]):
                 raise ToolFailure("Server returned an incompatible byte range")
             total = int(match[3])
         else:
             offset, total = 0, size
         threshold = settings["min_free_mib"] * 1024 * 1024
         require_storage(threshold + max(0, total - offset))
-        validator = response.headers.get("etag", "")
-        if validator.startswith("W/"):
-            validator = ""
-        validator = validator or response.headers.get("last-modified") or ""
+        etag = response.headers.get("etag", "")
+        response_validator = (etag if not etag.startswith("W/") else "") or response.headers.get("last-modified")
+        if offset and response_validator and validator != response_validator:
+            destination.unlink(missing_ok=True)
+            marker.unlink(missing_ok=True)
+            raise IncompleteTransfer("Source changed during the transfer")
+        receipt = {"source": fingerprint, "validator": response_validator or (validator if offset else "")}
+        if offset and report:
+            report(f"Resuming the same source from {offset} bytes")
         with destination.open("ab" if offset else "wb") as file:
-            marker.write_text(json.dumps({"source": fingerprint, "validator": validator}))
+            marker.write_text(json.dumps(receipt))
             start = last = time.monotonic()
             finished = offset
-            async for block in response.aiter_raw(chunk_size=256 * 1024):
+            async for block in response.aiter_raw():
                 file.write(block)
                 finished += len(block)
                 now = time.monotonic()
@@ -69,7 +106,8 @@ async def direct(http, address, headers, destination, settings, progress, guard)
             file.flush()
             os.fsync(file.fileno())
         if not finished or total and finished != total:
-            raise ToolFailure("Transferred file size does not match the response")
+            raise IncompleteTransfer("Transferred file size does not match the response")
+        marker.write_text(json.dumps(receipt | {"complete": True, "total": finished}))
         progress(1.0, None, 0, finished)
 
 
@@ -213,22 +251,22 @@ async def adaptive(http, item, output, fmt, job_options, settings, progress):
             raise ToolFailure("Encrypted or DRM-protected media is unsupported")
 
 
-async def download(http, item, stem, settings, options, stage, progress, guard):
+async def download(http, item, stem, settings, options, stage, progress, guard, report=None):
     fmt = source_format(item, options["container"])
     output = stem.with_suffix(f".final.{fmt}")
     output.unlink(missing_ok=True)
     if item.kind in MANIFESTS:
         await adaptive(http, item, output, fmt, options, settings, progress)
         return output
-    incoming = stem.with_suffix(".source")
-    await direct(http, item.url, item.headers, incoming, settings, progress, guard)
+    incoming = stem.with_name(f"{stem.name}.{item.id}.source")
+    await direct(http, item.url, item.headers, incoming, settings, progress, guard, report)
     if fmt == item.kind and not item.audio_url:
         return incoming
     stage("merging", item.engine)
     args = ["-protocol_whitelist", "file", "-i", incoming]
     if item.audio_url:
-        audio = stem.with_suffix(".audio")
-        await direct(http, item.audio_url, item.audio_headers, audio, settings, progress, guard)
+        audio = stem.with_name(f"{stem.name}.{item.id}.audio")
+        await direct(http, item.audio_url, item.audio_headers, audio, settings, progress, guard, report)
         args += ["-protocol_whitelist", "file", "-i", audio, "-map", "0:v:0", "-map", "1:a:0"]
     else:
         args += ["-map", "0:v:0", "-map", "0:a?", "-map", "0:s?"] if fmt != "mp4" else ["-map", "0:v:0", "-map", "0:a?"]

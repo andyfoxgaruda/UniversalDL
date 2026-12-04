@@ -198,10 +198,12 @@ class Worker:
                         guard()
                         stage("downloading", item.engine)
                         db.update(key, title=item.title or None, error=None, progress=None, speed=None, eta=None, size=item.size)
-                        note("downloading", f"Trying validated {item.kind.upper()} from {item.engine}")
+                        quality = f" {item.height}p" if item.height else ""
+                        note("downloading", f"Trying validated {item.kind.upper()}{quality} from {item.engine}")
                         try:
                             async with asyncio.timeout(settings["download_timeout"]):
-                                staged = await download(http, item, working / key, settings, options, stage, progress, guard)
+                                staged = await download(http, item, working / key, settings, options, stage, progress, guard,
+                                                        lambda message: note("downloading", message))
                             stage("verifying", item.engine)
                             info = verify(await probe(staged))
                             if (item.audio_url or item.audio is True) and not info["audio"]:

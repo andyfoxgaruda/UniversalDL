@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 import shutil
+import httpx
 from contextlib import asynccontextmanager
 import pytest
 from playwright.sync_api import sync_playwright
@@ -84,6 +85,39 @@ def test_progressive_static_and_persistent_worker(tmp_path, monkeypatch, media_f
     assert len([row for row in engine_rows if row["status"] == "validated"]) == 2
     db.init()
     assert db.get(key)["fingerprint"]
+
+
+def test_interrupted_direct_download_resumes_same_source(tmp_path, monkeypatch):
+    root = disk(tmp_path, monkeypatch)
+    content = b"video-fixture" * 1000
+    cutoff = 1700
+    ranges = []
+    messages = []
+
+    class Interrupted(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield content[:cutoff]
+            raise httpx.RemoteProtocolError("The connection dropped")
+
+    def origin(request):
+        ranges.append((request.headers.get("range"), request.headers.get("if-range")))
+        headers = {"etag": '"same-version"'}
+        if len(ranges) == 1:
+            return httpx.Response(200, headers=headers | {"content-length": str(len(content))}, stream=Interrupted())
+        return httpx.Response(206, headers=headers | {
+            "content-range": f"bytes {cutoff}-{len(content)-1}/{len(content)}"
+        }, stream=httpx.ByteStream(content[cutoff:]))
+
+    async def task():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(origin)) as http:
+            await direct(http, SOURCE + "/main.mp4", {}, root / "partial",
+                         config() | {"retries": 1}, lambda *args: None, lambda: None, messages.append)
+
+    asyncio.run(task())
+    assert ranges == [(None, None), (f"bytes={cutoff}-", '"same-version"')]
+    assert (root / "partial").read_bytes() == content
+    assert any("Retrying the same quality" in message for message in messages)
+    assert any("Resuming the same source" in message for message in messages)
 
 
 @pytest.mark.parametrize("quality,height", [(0, 360), (180, 180)])

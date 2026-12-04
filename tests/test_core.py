@@ -66,6 +66,42 @@ def test_proxy_rejects_private_destination_before_resolution(monkeypatch):
     asyncio.run(try_request())
 
 
+def test_proxy_keeps_one_way_download_alive_past_its_idle_timeout():
+    class Writer:
+        def __init__(self):
+            self.received = bytearray()
+
+        def write(self, data):
+            self.received.extend(data)
+
+        async def drain(self):
+            pass
+
+    async def check():
+        client, server = asyncio.StreamReader(), asyncio.StreamReader()
+        output, upstream = Writer(), Writer()
+        task = asyncio.create_task(egress.tunnel(client, output, server, upstream, idle_timeout=0.15))
+        for _ in range(8):
+            server.feed_data(b"media")
+            await asyncio.sleep(0.035)
+        assert not task.done()
+        server.feed_eof()
+        await asyncio.wait_for(task, 1)
+        assert output.received == b"media" * 8
+        assert not upstream.received
+
+    asyncio.run(check())
+
+
+def test_proxy_closes_a_fully_idle_tunnel():
+    async def check():
+        # A fully idle tunnel never writes in either direction.
+        await asyncio.wait_for(egress.tunnel(asyncio.StreamReader(), None, asyncio.StreamReader(), None,
+                                           idle_timeout=0.02), 1)
+
+    asyncio.run(check())
+
+
 def test_signatures_encryption_and_ranking():
     assert detect(b"\x00\x00\x00\x18ftypisom") == "mp4"
     assert detect(b"<html>invalid</html>", "video/mp4", "https://example.com/fake.mp4") == ""
