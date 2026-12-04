@@ -34,7 +34,10 @@ function run(testOnly) {
 form.onsubmit = event => {event.preventDefault(); run(false);};
 document.getElementById("test").onclick = () => {if (form.reportValidity()) run(true);};
 settings().then(config => {
-  for (const key of ["server", "token", "folder", "quality"]) form.elements[key].value = config[key] ?? "";
+  for (const key of ["server", "token", "folder", "quality"]) {
+    const field = form.elements[key];
+    if (!field.value && config[key] != null) field.value = config[key];
+  }
 });
 ext.commands.getAll().then(commands => {
   const current = commands.find(command => command.name === "submit-page")?.shortcut;
