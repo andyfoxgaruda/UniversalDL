@@ -10,6 +10,16 @@ Normal browser scans finish once playable media has been observed and the candid
 
 Use [compose.simple.yml](compose.simple.yml) for one Linux amd64 container. Save the [Chromium sandbox profile](deploy/chromium-seccomp.json) as `chromium-seccomp.json` beside it. Mount the HDD, create its downloads directory, and place an empty `.universaldl-storage` marker there while the HDD is mounted. The directory must be writable by UID/GID 1000. Run `docker compose -f compose.simple.yml up -d` and open port 8787. Read the generated administrator password with `docker exec universaldl cat /data/admin-password`. The password and session key persist in the config volume.
 
+To skip the password lookup on a fresh install, set `UDL_ADMIN_PASSWORD` to at least 16 characters in Dockhand's stack environment. The standalone image generates its own session key. For an existing install, keep the same data directory and password setup. The HDD marker and sandbox profile are one-time host setup. The marker prevents a missing disk from redirecting downloads to the system drive.
+
+On the Debian server, create the marker only after confirming the disk is mounted. Change `/mnt/media/downloads` if you mapped another folder.
+
+```sh
+mountpoint -q /mnt/media && sudo touch /mnt/media/downloads/.universaldl-storage
+```
+
+In Dockhand, place the profile beside the Compose file **from Dockhand's point of view**. If it reports a missing file, its error gives the exact destination. For a container named `dockhand`, copy it into that directory with `docker cp chromium-seccomp.json dockhand:/path/from/the/error/chromium-seccomp.json`. Then redeploy.
+
 The single image runs Chromium with its sandbox enabled. Use the multi-service setup below if you also want a container boundary between the browser and the worker or the separate Gluetun bridge.
 
 For a **Linux amd64** server, you can deploy prebuilt images without a source checkout. Put [compose.prebuilt.yml](compose.prebuilt.yml), [the Chromium seccomp profile](deploy/chromium-seccomp.json) saved as `chromium-seccomp.json`, and [.env.example](.env.example) copied to `.env` in the same directory. Follow the HDD and environment setup below, then run:
@@ -104,6 +114,8 @@ Use Settings to choose enabled engines, their order, worker limits, timeouts, an
 To send Telegram notifications, configure `UDL_TELEGRAM_TOKEN` and `UDL_TELEGRAM_CHAT` in the web service and enable notifications in Settings. The web service talks to Telegram only when configured. Notification delivery is retried within the same day; duplicate delivery can occur during a restart.
 
 ## API and mobile
+
+The [browser extension and Nginx Proxy Manager guide](docs/EXTENSION.md) covers manual installation, scoped API tokens, and HTTPS setup. The extension sends webpage and link URLs to the server and shows the active queue.
 
 The [API reference](docs/API.md) includes curl and shortcut examples. After logging in, `/api/openapi.json` exposes the current schema. Use a Bearer token for scripts, HTTP Shortcuts, iOS Shortcuts, Telegram integrations, and n8n. Install the PWA over HTTPS. Browsers that support Web Share Target can forward a URL to the installed app, where it is prefilled for review. Support varies by browser and device. The PWA needs a connection to the server to submit or play files.
 

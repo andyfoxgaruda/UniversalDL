@@ -36,6 +36,7 @@ jobs:
           docker exec universaldl-standalone-test python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8787/health', timeout=2).close()"
           docker exec universaldl-standalone-test python -c "from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(chromium_sandbox=True); page=b.new_page(); page.set_content('<video></video>'); assert page.locator('video').count()==1; b.close(); p.stop()"
           docker exec universaldl-standalone-test python -c "import sqlite3; assert sqlite3.connect('/data/universaldl.db').execute(\"SELECT value FROM runtime WHERE key='worker'\").fetchone()"
+          docker exec universaldl-standalone-test python -c "import zipfile; from unidl.api import EXTENSION_PACKAGES; assert all(zipfile.is_zipfile(EXTENSION_PACKAGES / ('universaldl-' + browser + '.zip')) for browser in ('chromium','firefox'))"
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

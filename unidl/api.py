@@ -27,6 +27,7 @@ from .net import safe_url, url
 from .storage import StorageUnavailable, confined, folder_path, require_storage, storage_status
 
 WEB = Path(__file__).with_name("web")
+EXTENSION_PACKAGES = Path(__file__).with_name("extension_packages")
 COOKIE = "udl_session"
 SESSION_AGE = 43200
 limits = {}
@@ -65,6 +66,16 @@ def authenticate(request: Request):
     token = secret("UDL_API_TOKEN")
     if token and value.startswith("Bearer ") and hmac.compare_digest(value[7:].encode(), token.encode()):
         return "token"
+    if value.startswith("Bearer udl_ext_"):
+        digest = hashlib.sha256(value[7:].encode()).hexdigest()
+        with db.connect() as conn:
+            found = conn.execute("SELECT 1 FROM extension_tokens WHERE digest=?", (digest,)).fetchone()
+        if not found:
+            raise HTTPException(401, "Extension token is invalid or revoked")
+        allowed = {("GET", "/api/extension/status"), ("POST", "/api/jobs")}
+        if (request.method, request.scope["route"].path) not in allowed:
+            raise HTTPException(403, "Extension tokens only support submission and active download status")
+        return "extension"
     cookie = request.cookies.get(COOKIE, "")
     try:
         timestamp, nonce, signature = cookie.split(".")
@@ -97,6 +108,10 @@ class Submission(BaseModel):
 
 class Single(BaseModel):
     url: str = Field(max_length=8192)
+
+
+class ExtensionToken(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
 
 
 class Action(BaseModel):
@@ -232,7 +247,8 @@ async def login(payload: Login, request: Request, response: Response):
     nonce = secrets.token_urlsafe(24)
     value = f"{int(time.time())}.{nonce}"
     response.set_cookie(COOKIE, value + "." + signed(value), max_age=SESSION_AGE,
-                        secure=os.getenv("UDL_SECURE_COOKIE", "0") == "1", httponly=True, samesite="strict")
+                        secure=os.getenv("UDL_SECURE_COOKIE", "0") == "1" or request.url.scheme == "https",
+                        httponly=True, samesite="strict")
     return {"csrf": signed("csrf." + nonce)}
 
 
@@ -267,6 +283,68 @@ def create_jobs(payload, request):
 @app.post("/api/jobs", status_code=202)
 async def create(payload: Submission, request: Request, _=Depends(authenticate)):
     return create_jobs(payload, request)
+
+
+@app.get("/api/extension/tokens")
+async def list_extension_tokens(_=Depends(authenticate)):
+    with db.connect() as conn:
+        rows = conn.execute("SELECT id,name,created FROM extension_tokens ORDER BY created DESC").fetchall()
+    return {"tokens": [dict(row) for row in rows]}
+
+
+@app.get("/api/extension/package/{browser}")
+async def extension_package(browser: Literal["chromium", "firefox"], _=Depends(authenticate)):
+    name = f"universaldl-{browser}.zip"
+    path = EXTENSION_PACKAGES / name
+    if not path.is_file():
+        path = WEB.parents[1] / "dist" / name
+    if not path.is_file():
+        raise HTTPException(404, "Extension package is unavailable in this build")
+    return FileResponse(path, filename=name, media_type="application/zip")
+
+
+@app.post("/api/extension/tokens", status_code=201)
+async def create_extension_token(payload: ExtensionToken, request: Request, _=Depends(authenticate)):
+    rate(request, "extension-token", 10, 60)
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(422, "Enter a token name")
+    token = "udl_ext_" + secrets.token_urlsafe(32)
+    with db.connect(True) as conn:
+        conn.execute("INSERT INTO extension_tokens VALUES (?,?,?,?)",
+                     (secrets.token_hex(12), hashlib.sha256(token.encode()).hexdigest(), name, time.time()))
+    return {"token": token}
+
+
+@app.delete("/api/extension/tokens/{key}", status_code=204)
+async def revoke_extension_token(key: str, _=Depends(authenticate)):
+    with db.connect(True) as conn:
+        result = conn.execute("DELETE FROM extension_tokens WHERE id=?", (key,))
+        if not result.rowcount:
+            raise HTTPException(404, "Token not found")
+    return Response(status_code=204)
+
+
+@app.get("/api/extension/status")
+async def extension_status(_=Depends(authenticate)):
+    states = ("queued", "waiting_storage", *ACTIVE)
+    with db.connect() as conn:
+        rows = conn.execute(
+            "SELECT id, state, title, progress, size, speed, eta FROM jobs WHERE state IN ("
+            + ",".join("?" for _ in states)
+            + ") ORDER BY state IN ('queued','waiting_storage'), priority DESC, created LIMIT 25", states
+        ).fetchall()
+    response = {"ok": True, "jobs": [dict(row) for row in rows]}
+    public = os.getenv("UDL_PUBLIC_URL", "").strip()
+    try:
+        parsed = urlsplit(public)
+        if (parsed.scheme in {"http", "https"} and parsed.hostname and parsed.username is None
+                and parsed.path in {"", "/"} and not parsed.query and not parsed.fragment
+                and parsed.port != 0 and not any(ord(c) <= 32 or c == "\\" for c in public)):
+            response["dashboard_url"] = public.rstrip("/")
+    except ValueError:
+        pass
+    return response
 
 
 @app.post("/api/analyze", status_code=202)

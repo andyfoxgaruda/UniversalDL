@@ -5,6 +5,10 @@ services:
     user: "1000:1000"
     restart: unless-stopped
     init: true
+    environment:
+      UDL_ADMIN_PASSWORD: ${UDL_ADMIN_PASSWORD:-}
+      UDL_PUBLIC_URL: ${UDL_PUBLIC_URL:-}
+      UDL_TRUSTED_PROXIES: ${UDL_TRUSTED_PROXIES:-}
     security_opt:
       - no-new-privileges:true
       - seccomp=chromium-seccomp.json

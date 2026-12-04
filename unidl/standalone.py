@@ -40,7 +40,7 @@ async def main():
         (shared, ["-m", "unidl.egress"]),
         (shared, ["-m", "unidl.worker"]),
         (web, ["-m", "uvicorn", "unidl.api:app", "--host", "0.0.0.0", "--port", "8787",
-               "--no-access-log", "--no-proxy-headers"]),
+               "--no-access-log", "--proxy-headers", "--forwarded-allow-ips", web.get("UDL_TRUSTED_PROXIES", "")]),
     ]
     procs = []
     try:

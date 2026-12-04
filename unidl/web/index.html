@@ -89,7 +89,20 @@
         <div class="pagination"><button id="history-prev" class="quiet">Previous</button><span id="history-page"></span><button id="history-next" class="quiet">Next</button></div>
       </section>
 
-      <section id="settings" class="view panel" hidden><form id="settings-form"><div id="settings-fields"></div><button class="primary">Save settings</button></form></section>
+      <section id="settings" class="view panel" hidden>
+        <form id="settings-form"><div id="settings-fields"></div><button class="primary">Save settings</button></form>
+        <hr>
+        <h2>Browser extension tokens</h2>
+        <p><a href="/api/extension/package/chromium">Download for Chrome, Edge, or Brave</a> ·
+          <a href="/api/extension/package/firefox">Download for Firefox</a></p>
+        <p>Copy a token when you create it. You can revoke it here at any time.</p>
+        <form id="extension-token-form" class="table-tools">
+          <input name="name" maxlength="80" placeholder="Token name, e.g. Firefox" aria-label="Token name" required>
+          <button class="secondary">Create token</button>
+        </form>
+        <label id="new-token-label" hidden>Copy this token<input id="new-extension-token" readonly></label>
+        <div id="extension-token-list"></div>
+      </section>
       <section id="diagnostics" class="view" hidden>
         <div id="checks" class="checks"></div>
         <form id="test-form" class="panel">

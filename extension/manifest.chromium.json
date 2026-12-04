@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "UniversalDL",
+  "version": "1.0.0",
+  "description": "Queue videos on your self-hosted UniversalDL server.",
+  "minimum_chrome_version": "123",
+  "permissions": ["activeTab", "contextMenus", "notifications", "storage"],
+  "optional_permissions": ["tabs"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": {"service_worker": "chromium-worker.js"},
+  "action": {"default_popup": "popup.html", "default_icon": "icon.png"},
+  "icons": {"48": "icon.png"},
+  "options_ui": {"page": "options.html", "open_in_tab": true},
+  "commands": {"submit-page": {"suggested_key": {"default": "Alt+Shift+U"}, "description": "Download this page with UniversalDL"}}
+}

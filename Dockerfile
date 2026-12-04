@@ -18,6 +18,11 @@ FROM base AS dependencies
 COPY requirements.lock ./
 RUN python -m pip install --no-cache-dir --require-hashes -r requirements.lock
 COPY unidl ./unidl
+COPY extension /tmp/udl-extension
+RUN python -c "import sys; from pathlib import Path; sys.path.insert(0, '/tmp/udl-extension'); from package import build; build(Path('/tmp/udl-extension-build'))" \
+    && install -d /opt/universaldl/unidl/extension_packages \
+    && cp /tmp/udl-extension-build/*.zip /opt/universaldl/unidl/extension_packages/ \
+    && rm -rf /tmp/udl-extension /tmp/udl-extension-build
 COPY deploy/entrypoint.sh /usr/local/bin/udl-start
 RUN chmod 0755 /usr/local/bin/udl-start
 ENTRYPOINT ["udl-start"]

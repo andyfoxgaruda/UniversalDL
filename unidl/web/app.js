@@ -63,7 +63,7 @@ async function api(path, {method = "GET", data} = {}) {
     const message = Array.isArray(info.detail) ? info.detail.map(entry => entry.msg).join(". ") : info.detail;
     throw new Error(message || "Request returned HTTP " + response.status);
   }
-  return response.json();
+  return response.status === 204 ? null : response.json();
 }
 function showLogin() {
   csrf = "";
@@ -320,7 +320,34 @@ async function settings() {
     parent.append(group);
   }
   settingsReady = true;
+  await loadExtensionTokens();
 }
+
+async function loadExtensionTokens() {
+  const {tokens} = await api("/api/extension/tokens");
+  by("extension-token-list").replaceChildren(...tokens.map(token => {
+    const row = node("div", null, "spread");
+    row.append(node("span", token.name), button("Revoke", async () => {
+      await api("/api/extension/tokens/" + token.id, {method: "DELETE"});
+      by("new-token-label").hidden = true;
+      by("new-extension-token").value = "";
+      await loadExtensionTokens();
+    }));
+    return row;
+  }));
+}
+
+by("extension-token-form").onsubmit = async event => {
+  event.preventDefault();
+  const name = new FormData(event.currentTarget).get("name");
+  try {
+    const {token} = await api("/api/extension/tokens", {method: "POST", data: {name}});
+    by("new-token-label").hidden = false;
+    by("new-extension-token").value = token;
+    by("new-extension-token").select();
+    await loadExtensionTokens();
+  } catch (error) { notify(error.message, true); }
+};
 async function enable(data) {
   csrf = data.csrf;
   by("sign-in").hidden = true;

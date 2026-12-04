@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UniversalDL settings</title><link rel="stylesheet" href="style.css"><script defer src="client.js"></script><script defer src="options.js"></script></head>
+<body class="options"><header><img src="icon.png" alt="" width="32" height="32"><h1>UniversalDL settings</h1></header>
+<main><form id="config">
+<label>Server URL<input type="url" name="server" placeholder="https://downloads.example.com" required></label>
+<label>API token<input type="password" name="token" autocomplete="off" spellcheck="false" required></label>
+<p>Create a browser extension token in UniversalDL → Settings.</p>
+<label>Quality<select name="quality"><option value="">Server default</option><option value="0">Best available</option><option value="2160">Up to 2160p</option><option value="1080">Up to 1080p</option><option value="720">Up to 720p</option><option value="480">Up to 480p</option></select></label>
+<label>Output folder<input name="folder" maxlength="200" placeholder="Server default"></label>
+<div class="actions"><button class="primary" type="submit">Save settings</button><button type="button" id="test">Test connection</button></div>
+</form>
+<p id="message" role="status" aria-live="polite"></p>
+<p id="shortcut"></p></main>
+</body></html>

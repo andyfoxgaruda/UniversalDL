@@ -3,6 +3,7 @@
 !.env.example
 .venv/
 .tools/
+dist/
 compose.dockhand.yml
 __pycache__/
 .pytest_cache/
