@@ -36,11 +36,15 @@ if sys.argv[1] == "extract":
     assert api("/health")["ok"]
     assert b"New download" in api("/")
     settings = api("/api/settings")
-    api("/api/settings", settings | {"min_free_mib": 0, "browser_timeout": 10, "retries": 0}, "PUT")
-    key = api("/api/jobs", {"urls": ["http://fixture.example/dynamic"], "engine": "browser"})["jobs"][0]["id"]
+    api("/api/settings", settings | {"min_free_mib": 0, "browser_timeout": 10, "retries": 0, "thumbnails": True}, "PUT")
+    key = api("/api/jobs", {"urls": ["http://fixture.example/dynamic"], "engine": "browser", "container": "mkv"})["jobs"][0]["id"]
     job = wait_for(key, "completed", 120)
     assert job["metadata"]["height"] == 180
     assert (disk / job["final_path"]).stat().st_size > 1000
+    assert job["final_path"].endswith(".mkv")
+    assert isinstance(job["metadata"].get("cover_stream"), int), api(f"/api/jobs/{key}/events")
+    assert api(f"/api/jobs/{key}/thumbnail").startswith(b"\xff\xd8")
+    assert not list(disk.rglob("*.jpg"))
     assert any(event["message"].startswith("Chromium launched") for event in api(f"/api/jobs/{key}/events")["events"])
 elif sys.argv[1] == "verify":
     records = api("/api/history")["jobs"]

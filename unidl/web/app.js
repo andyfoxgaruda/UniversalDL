@@ -290,7 +290,7 @@ async function diagnostics() {
 const settingGroups = {
   "Download defaults": [["quality", "Quality cap (p, 0 is best)", "number", 0, 4320], ["container", "Output container", ["source", "mp4", "mkv"]],
     ["folder", "Download subfolder", "text"], ["template", "Filename template", "text"], ["live_seconds", "Live recording limit (seconds)", "number", 5, 86400],
-    ["min_free_mib", "Minimum free space (MiB)", "number", 0, 1048576], ["thumbnails", "Generate thumbnails", "checkbox"]],
+    ["min_free_mib", "Minimum free space (MiB)", "number", 0, 1048576], ["thumbnails", "Show thumbnails in UniversalDL", "checkbox"]],
   "Workers and timeouts": [["workers", "Download workers", "number", 1, 8], ["browser_sessions", "Browser sessions", "number", 1, 4],
     ["browser_timeout", "Browser timeout (seconds)", "number", 3, 120], ["engine_timeout", "Extractor timeout (seconds)", "number", 5, 120],
     ["download_timeout", "Download timeout (seconds)", "number", 15, 86400], ["job_timeout", "Job timeout (seconds)", "number", 20, 172800],

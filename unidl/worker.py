@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import db
 from .config import DATA, MEDIA
-from .download import download, probe, source_format, verify
+from .download import download, embed_cover, probe, source_format, verify
 from .engines import Context, discover
 from .fetch import client
 from .media import SEGMENT, Candidate, is_ad_media
@@ -68,7 +68,7 @@ def finish(job, path, staged, sha, info):
                 raise ToolFailure("Identical media was previously saved")
         if staged is not None:
             # Record the target before making the atomic filesystem change.
-            conn.execute("UPDATE jobs SET planned_path=? WHERE id=?", (path.relative_to(MEDIA.resolve()).as_posix(), job))
+            conn.execute("UPDATE jobs SET planned_path=?, fingerprint=? WHERE id=?", (path.relative_to(MEDIA.resolve()).as_posix(), sha, job))
     if staged is not None:
         if path.exists():
             raise ToolFailure("Output already exists")
@@ -160,14 +160,14 @@ class Worker:
                 path = confined(MEDIA, job["planned_path"])
                 if path.is_file():
                     info = verify(await probe(path))
-                    sha = await file_digest(path)
+                    sha = job["fingerprint"] or await file_digest(path)
                     async with self.finalize_lock:
                         finish(key, path, None, sha, info)
                     with contextlib.suppress(OSError):
                         cleanup(working / key)
                     note("completed", "Recovered a verified file after restart")
                     return
-                db.update(key, planned_path=None)
+                db.update(key, planned_path=None, fingerprint=None)
             async with client() as http:
                 ctx = Context(job["url"], http, options, settings, note)
                 rows = [Candidate.load(row) for row in json.loads(job["candidates"])] if job["selected"] else await discover(ctx, stage, self.browser_slots)
@@ -205,7 +205,8 @@ class Worker:
                                 staged = await download(http, item, working / key, settings, options, stage, progress, guard,
                                                         lambda message: note("downloading", message))
                             stage("verifying", item.engine)
-                            info = verify(await probe(staged))
+                            streams = await probe(staged)
+                            info = verify(streams)
                             if (item.audio_url or item.audio is True) and not info["audio"]:
                                 raise ToolFailure("Completed file is missing the expected audio track")
                             info["format"] = source_format(item, options["container"])
@@ -217,11 +218,11 @@ class Worker:
                                 title=title, host=job["url"].split("/")[2], quality=info["height"] or "source", id=key[:10]))
                             path = target / f"{label} [{key[:10]}].{info['format']}"
                             sha = await file_digest(staged)
+                            staged = await embed_cover(staged, working / key, info, streams, settings["download_timeout"],
+                                                       lambda message: note("verifying", message))
                             guard()
                             async with self.finalize_lock:
                                 finish(key, path, staged, sha, info)
-                            if settings["thumbnails"]:
-                                await self.thumbnail(path, key)
                             with contextlib.suppress(OSError):
                                 cleanup(working / key)
                             note("completed", "Verified and published the video")
@@ -303,15 +304,6 @@ class Worker:
                 with contextlib.suppress(OSError, StorageUnavailable):
                     require_storage()
                     cleanup(working / key)
-
-    async def thumbnail(self, path, job):
-        with contextlib.suppress(OSError, TimeoutError, ToolFailure, StorageUnavailable):
-            require_storage()
-            previews = confined(MEDIA, ".previews")
-            previews.mkdir(mode=0o750, exist_ok=True)
-            target = confined(previews, job + ".jpg")
-            await run(["ffmpeg", "-v", "error", "-nostdin", "-y", "-protocol_whitelist", "file", "-ss", "1", "-i", path,
-                       "-frames:v", "1", "-vf", "scale=320:-2", target], 15)
 
     async def serve(self):
         db.init()

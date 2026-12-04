@@ -25,6 +25,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from . import db
 from .config import ACTIVE, ENGINES, MEDIA, TERMINAL
 from .net import safe_url, url
+from .proc import ToolFailure, run
 from .storage import StorageUnavailable, confined, folder_path, require_storage, storage_status
 
 WEB = Path(__file__).with_name("web")
@@ -587,6 +588,18 @@ async def media(job: str, request: Request, download: bool = False, _=Depends(au
         raise HTTPException(404, "No saved file")
     preview = request.url.path.endswith("/thumbnail")
     path = confined(MEDIA, f".previews/{job}.jpg" if preview else row["final_path"])
+    if preview and not path.is_file() and db.settings()["thumbnails"]:
+        cover = json.loads(row["metadata"]).get("cover_stream")
+        saved = confined(MEDIA, row["final_path"])
+        if isinstance(cover, int) and saved.is_file():
+            try:
+                image = await run(["ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file",
+                                   "-i", saved, "-map", f"0:{cover}", "-frames:v", "1",
+                                   "-c:v", "copy", "-f", "image2pipe", "pipe:1"], 5)
+            except (OSError, TimeoutError, ToolFailure):
+                image = b""
+            if image:
+                return Response(image, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
     if not path.is_file():
         raise HTTPException(404, "The saved file is missing")
     return FileResponse(path, filename=path.name, content_disposition_type="attachment" if download else "inline")

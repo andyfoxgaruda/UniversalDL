@@ -274,6 +274,60 @@ async def download(http, item, stem, settings, options, stage, progress, guard, 
     return output
 
 
+async def embed_cover(source, stem, info, probe_data, timeout, report):
+    fmt = info["format"]
+    if fmt not in {"mp4", "m4v", "mkv"}:
+        return source
+    if fmt == "mkv" and not hasattr(os, "memfd_create"):
+        report("Skipped MKV cover art because in-memory attachments are unavailable")
+        return source
+    streams = probe_data["streams"]
+    if any(stream.get("disposition", {}).get("attached_pic") for stream in streams):
+        return source
+    output = stem.with_suffix(f".cover.{fmt}")
+    ffmpeg = ["ffmpeg", "-v", "error", "-nostdin", "-y"]
+    try:
+        duration = info["duration"]
+        offset = min(duration * 0.2, 30) if duration and duration > 0 else 0
+        for position in dict.fromkeys((offset, 0)):
+            cover = await run(ffmpeg + ["-protocol_whitelist", "file", "-ss", str(position), "-i", source,
+                                       "-map", "0:V:0", "-frames:v", "1", "-vf", "scale='min(640,iw)':-2",
+                                       "-c:v", "mjpeg", "-f", "image2pipe", "pipe:1"], 15)
+            if cover:
+                break
+        else:
+            raise ToolFailure("FFmpeg did not produce a cover image")
+
+        base = ffmpeg + ["-protocol_whitelist", "file", "-i", source]
+        if fmt == "mkv":
+            attachment = sum(stream.get("codec_type") == "attachment" for stream in streams)
+            with os.fdopen(os.memfd_create("cover.jpg"), "wb") as image:
+                image.write(cover)
+                image.flush()
+                fd = image.fileno()
+                await run(base + ["-map", "0", "-c", "copy", "-attach", f"/proc/self/fd/{fd}",
+                                  f"-metadata:s:t:{attachment}", "filename=cover.jpg",
+                                  f"-metadata:s:t:{attachment}", "mimetype=image/jpeg", output],
+                          timeout, pass_fds=(fd,))
+        else:
+            video = sum(stream.get("codec_type") == "video" for stream in streams)
+            await run(base + ["-protocol_whitelist", "pipe", "-f", "mjpeg", "-i", "pipe:0",
+                              "-map", "0", "-map", "1:v:0", "-c", "copy",
+                              f"-disposition:v:{video}", "attached_pic", "-f", "mp4", output],
+                      timeout, input_data=cover)
+        result = await probe(output)
+        verify(result)
+        embedded = next((stream for stream in result["streams"]
+                         if stream.get("disposition", {}).get("attached_pic")), None)
+        if embedded is None:
+            raise ToolFailure("The output file did not contain embedded cover art")
+        info["cover_stream"] = embedded["index"]
+    except (OSError, TimeoutError, ToolFailure, ValueError) as exc:
+        report(f"Could not embed cover art ({type(exc).__name__}). Keeping the downloaded video.")
+        return source
+    return output
+
+
 def verify(info):
     videos = [s for s in info.get("streams", []) if s.get("codec_type") == "video"
               and s.get("width", 0) > 0 and not s.get("disposition", {}).get("attached_pic")]

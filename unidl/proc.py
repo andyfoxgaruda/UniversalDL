@@ -16,10 +16,13 @@ def tool_env(proxy=None):
     return clean
 
 
-async def run(args, timeout, *, proxy=None, line=None, output_limit=8 * 1024 * 1024):
+async def run(args, timeout, *, proxy=None, line=None, output_limit=8 * 1024 * 1024, input_data=None, pass_fds=()):
+    inherited = {"pass_fds": pass_fds} if pass_fds else {}
     process = await asyncio.create_subprocess_exec(
-        *map(str, args), env=tool_env(proxy), stdin=asyncio.subprocess.DEVNULL,
+        *map(str, args), env=tool_env(proxy),
+        stdin=asyncio.subprocess.PIPE if input_data is not None else asyncio.subprocess.DEVNULL,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, start_new_session=os.name != "nt",
+        **inherited,
     )
 
     async def read_output():
@@ -37,10 +40,21 @@ async def run(args, timeout, *, proxy=None, line=None, output_limit=8 * 1024 * 1
         while await process.stderr.read(16384):
             pass
 
+    async def write_input():
+        try:
+            process.stdin.write(input_data)
+            await process.stdin.drain()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            process.stdin.close()
+
     tasks = [asyncio.create_task(read_output()), asyncio.create_task(drain_errors())]
+    if input_data is not None:
+        tasks.append(asyncio.create_task(write_input()))
     try:
         async with asyncio.timeout(timeout):
-            result, _ = await asyncio.gather(*tasks)
+            result, *_ = await asyncio.gather(*tasks)
             status = await process.wait()
         if status:
             raise ToolFailure(f"{os.path.basename(str(args[0]))} exited with status {status}")

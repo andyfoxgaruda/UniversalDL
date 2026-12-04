@@ -12,9 +12,9 @@ from unidl import api, db, egress, fetch, storage, worker
 from unidl.browser import SETTLED_NOTE, scan
 from unidl.config import DEFAULTS
 from unidl import download as downloader
-from unidl.download import direct, download, probe, verify
+from unidl.download import direct, download, embed_cover, probe, verify
 from unidl.media import Candidate, inspect
-from unidl.proc import ToolFailure
+from unidl.proc import ToolFailure, run
 
 pytestmark = pytest.mark.integration
 SOURCE = "http://fixture.example"
@@ -79,12 +79,37 @@ def test_progressive_static_and_persistent_worker(tmp_path, monkeypatch, media_f
     result = db.get(key)
     assert result["state"] == "completed", result["error"]
     assert result["final_path"].startswith("Known title")
-    assert (root / result["final_path"]).read_bytes() == (media_files / "main.mp4").read_bytes()
+    async def check_cover():
+        saved = root / result["final_path"]
+        streams = (await probe(saved))["streams"]
+        assert any(stream["disposition"]["attached_pic"] for stream in streams)
+        args = ["-map", "0:V", "-map", "0:a?", "-c", "copy", "-f", "streamhash", "pipe:1"]
+        original = await run(["ffmpeg", "-v", "error", "-i", media_files / "main.mp4", *args], 15)
+        assert await run(["ffmpeg", "-v", "error", "-i", saved, *args], 15) == original
+
+    asyncio.run(check_cover())
+    assert not list(root.rglob("*.jpg"))
     engine_rows = json.loads(result["candidates"])
     assert any(row["status"] == "rejected" for row in engine_rows)
     assert len([row for row in engine_rows if row["status"] == "validated"]) == 2
     db.init()
     assert db.get(key)["fingerprint"]
+
+
+@pytest.mark.skipif(not hasattr(os, "memfd_create"), reason="MKV attachment requires a Linux memory file")
+def test_mkv_cover_is_embedded_without_an_image_file(tmp_path, media_files):
+    async def check():
+        source = media_files / "main.mp4"
+        original = await probe(source)
+        info = verify(original) | {"format": "mkv"}
+        output = await embed_cover(source, tmp_path / "job", info, original, 30, pytest.fail)
+        assert output.suffix == ".mkv"
+        embedded = next(track for track in (await probe(output))["streams"] if track["index"] == info["cover_stream"])
+        assert embedded["tags"]["filename"] == "cover.jpg"
+        assert embedded["disposition"]["attached_pic"]
+        assert not list(tmp_path.rglob("*.jpg"))
+
+    asyncio.run(check())
 
 
 def test_interrupted_direct_download_resumes_same_source(tmp_path, monkeypatch):
